@@ -1,0 +1,7 @@
+.git
+.gradle
+build
+backend-src
+app-run.log
+app-run.err
+*.zip

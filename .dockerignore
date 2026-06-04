@@ -1,0 +1,4 @@
+build
+.gradle
+backend-src
+*.zip

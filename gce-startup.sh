@@ -38,7 +38,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$DATA_DIR
-ExecStart=/usr/bin/java -jar $APP_DIR/build/libs/duty-pharmacy-api-java-0.0.1-SNAPSHOT.jar --server.port=8080 --collector.run-on-startup=true
+ExecStart=/usr/bin/java -jar $APP_DIR/build/libs/duty-pharmacy-api-java-0.0.1-SNAPSHOT.jar --server.port=80 --collector.run-on-startup=true
 Restart=always
 RestartSec=10
 User=root

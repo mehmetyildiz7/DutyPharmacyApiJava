@@ -26,7 +26,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -261,8 +265,7 @@ public class ProvinceScraper {
                     .build();
 
             try {
-                HttpResponse<String> response =
-                        httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                HttpResponse<String> response = sendWithTimeout(request, targetUri);
                 int statusCode = response.statusCode();
 
                 if (statusCode >= 200 && statusCode < 300) {
@@ -311,6 +314,31 @@ public class ProvinceScraper {
             } catch (Exception exception) {
                 throw new IllegalStateException("Request failed for " + targetUri, exception);
             }
+        }
+    }
+
+    private HttpResponse<String> sendWithTimeout(HttpRequest request, URI targetUri) {
+        CompletableFuture<HttpResponse<String>> future = httpClient.sendAsync(
+                request,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        try {
+            return future.get(properties.getRequestTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            throw new IllegalStateException(
+                    "Request timed out after " + properties.getRequestTimeout() + " for " + targetUri,
+                    exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Request interrupted for " + targetUri, exception);
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+
+            throw new IllegalStateException("Request failed for " + targetUri, cause);
         }
     }
 

@@ -41,7 +41,7 @@ public class PrivacyPolicyController {
 
               <h2>Data Retention</h2>
               <p>The app does not store user accounts or user location history on the developer's servers. If server or hosting logs contain technical request data such as IP address, timestamp, user agent, endpoint, or error details, those logs are retained only as needed for security, diagnostics, abuse prevention, and service operation, and are normally deleted or rotated within 30 days unless longer retention is required to investigate abuse, security incidents, or legal obligations.</p>
-              <p>Public pharmacy duty records are retained as needed to provide current and historical service operation, troubleshoot collector accuracy, and replace outdated records. Third-party services such as Google Mobile Ads and Google Play services retain data according to their own privacy policies and retention settings.</p>
+              <p>Public pharmacy duty records are retained as needed to provide current and historical service operation, troubleshoot data accuracy, and replace outdated records. Third-party services such as Google Mobile Ads and Google Play services retain data according to their own privacy policies and retention settings.</p>
 
               <h2>Data Deletion</h2>
               <p>Because the app does not create accounts and the developer does not store user location history, there is no in-app account deletion process. You can revoke location permission, clear the app's local storage, reset your advertising ID, or uninstall the app at any time from your Android device settings.</p>

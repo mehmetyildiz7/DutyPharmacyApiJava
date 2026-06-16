@@ -29,7 +29,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$DATA_DIR
 Environment=JAVA_OPTS=-Xms128m -Xmx512m
-ExecStart=/usr/bin/java \$JAVA_OPTS -jar $APP_JAR --server.port=80 --collector.run-on-startup=true
+ExecStart=/usr/bin/java \$JAVA_OPTS -jar $APP_JAR --server.port=80
 Restart=always
 RestartSec=10
 User=root

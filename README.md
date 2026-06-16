@@ -1,7 +1,11 @@
 # Duty Pharmacy App Java
 
-Java/Spring Boot app that combines the API and collector into one process.
+Java/Spring Boot API app.
 It uses a local file-backed H2 database under `./data/duty-pharmacy-db`.
+
+Collector code is intentionally not kept in this Flutter app repository.
+Use the standalone collector repository for scraping/data update work:
+`https://github.com/mehmetyildiz7/DutyPharmacyCollectorJava`.
 
 ## Endpoints
 
@@ -19,16 +23,6 @@ The service accepts both lowercase and original PascalCase route variants for co
 
 - `MOBILE_APP_CONFIGURATION_INTERSTITIAL_ADS_ENABLED`
 - `MOBILE_APP_CONFIGURATION_BANNER_ADS_ENABLED`
-- Optional collector overrides:
-  - `COLLECTOR_CRON`
-  - `COLLECTOR_ZONE`
-  - `COLLECTOR_RUN_ON_STARTUP`
-  - `COLLECTOR_SLEEP_ENABLED`
-  - `COLLECTOR_SLEEP_INTERVAL`
-  - `COLLECTOR_SCRAPER_API_ENABLED`
-  - `COLLECTOR_REQUEST_TIMEOUT`
-  - `COLLECTOR_BASE_URL_SUFFIX`
-  - `COLLECTOR_WORKERS_JSON`
 
 The database is created automatically on first run. The province reference table is seeded from `src/main/resources/provinces.csv` at startup.
 

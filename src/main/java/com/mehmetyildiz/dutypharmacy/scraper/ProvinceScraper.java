@@ -3,6 +3,7 @@ package com.mehmetyildiz.dutypharmacy.scraper;
 import com.mehmetyildiz.dutypharmacy.config.CollectorConfigurationProperties;
 import com.mehmetyildiz.dutypharmacy.entity.DutyPharmacy;
 import com.mehmetyildiz.dutypharmacy.entity.Province;
+import com.mehmetyildiz.dutypharmacy.util.TurkishTextNormalizer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -15,11 +16,17 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,6 +35,8 @@ public class ProvinceScraper {
 
     private static final Logger log = LoggerFactory.getLogger(ProvinceScraper.class);
     private static final ZoneId TURKEY_ZONE = ZoneId.of("Europe/Istanbul");
+    private static final String BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36";
     private static final Pattern LATITUDE_PATTERN = Pattern.compile("var\\s+lat\\s*=\\s*([-0-9.]+)");
     private static final Pattern LONGITUDE_PATTERN = Pattern.compile("var\\s+lng\\s*=\\s*([-0-9.]+)");
 
@@ -145,7 +154,7 @@ public class ProvinceScraper {
 
     private Element findInfoBlock(Element rightSection) {
         for (Element div : rightSection.select("div")) {
-            if (div.text().contains("Telefon")) {
+            if (normalizeText(div.text()).contains("Telefon")) {
                 return div;
             }
         }
@@ -246,8 +255,9 @@ public class ProvinceScraper {
             HttpRequest request = HttpRequest.newBuilder(requestUri)
                     .GET()
                     .timeout(properties.getRequestTimeout())
-                    .header("Accept", "text/html,application/xhtml+xml")
-                    .header("User-Agent", "Mozilla/5.0 (compatible; DutyPharmacyCollectorJava/1.0)")
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                    .header("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
+                    .header("User-Agent", BROWSER_USER_AGENT)
                     .build();
 
             try {
@@ -264,7 +274,34 @@ public class ProvinceScraper {
                     continue;
                 }
 
+                if (statusCode == 404 && attempts < 4) {
+                    sleep(resolveTransientBackoff(attempts));
+                    continue;
+                }
+
+                if (statusCode == 429) {
+                    if (properties.isScraperApiEnabled() && session.canRotateToken()) {
+                        session.rotateTokenOrThrow();
+                    }
+
+                    if (attempts <= properties.getRateLimitMaxRetries()) {
+                        Duration delay = resolveRateLimitBackoff(response, attempts);
+                        log.warn(
+                                "Rate limited while fetching {} (attempt {}/{}); retrying in {}",
+                                targetUri,
+                                attempts,
+                                properties.getRateLimitMaxRetries(),
+                                delay);
+                        sleep(delay);
+                        continue;
+                    }
+
+                    throw new IllegalStateException(
+                            "Request failed with status 429 for " + targetUri + " after " + attempts + " attempts");
+                }
+
                 if (statusCode == 500 && attempts < 3) {
+                    sleep(resolveTransientBackoff(attempts));
                     continue;
                 }
 
@@ -274,6 +311,76 @@ public class ProvinceScraper {
             } catch (Exception exception) {
                 throw new IllegalStateException("Request failed for " + targetUri, exception);
             }
+        }
+    }
+
+    private Duration resolveRateLimitBackoff(HttpResponse<String> response, int attempts) {
+        Duration retryAfter = extractRetryAfter(response);
+        if (retryAfter != null) {
+            return retryAfter;
+        }
+
+        long baseMillis = Math.max(1000L, properties.getRateLimitBackoff().toMillis());
+        int exponent = Math.min(Math.max(attempts - 1, 0), 4);
+        long multiplier = 1L << exponent;
+        long cappedDelay = Math.min(baseMillis * multiplier, Duration.ofMinutes(5).toMillis());
+        long jitterBound = Math.max(250L, cappedDelay / 4);
+        long jitter = ThreadLocalRandom.current().nextLong(0L, jitterBound + 1L);
+        return Duration.ofMillis(Math.min(Duration.ofMinutes(5).toMillis(), cappedDelay + jitter));
+    }
+
+    private Duration resolveTransientBackoff(int attempts) {
+        long baseMillis = Math.max(1000L, properties.getRateLimitBackoff().toMillis() / 2);
+        int exponent = Math.min(Math.max(attempts - 1, 0), 2);
+        long multiplier = 1L << exponent;
+        long cappedDelay = Math.min(baseMillis * multiplier, Duration.ofSeconds(15).toMillis());
+        long jitter = ThreadLocalRandom.current().nextLong(0L, Math.max(200L, cappedDelay / 5) + 1L);
+        return Duration.ofMillis(Math.min(Duration.ofSeconds(15).toMillis(), cappedDelay + jitter));
+    }
+
+    private Duration extractRetryAfter(HttpResponse<String> response) {
+        Optional<String> retryAfterHeader = response.headers().firstValue("Retry-After");
+        if (retryAfterHeader.isEmpty()) {
+            return null;
+        }
+
+        String rawValue = retryAfterHeader.get().trim();
+        if (rawValue.isEmpty()) {
+            return null;
+        }
+
+        try {
+            long seconds = Long.parseLong(rawValue);
+            if (seconds > 0) {
+                return Duration.ofSeconds(seconds);
+            }
+        } catch (NumberFormatException ignored) {
+            // Fall through to HTTP-date parsing.
+        }
+
+        try {
+            Instant retryAfterInstant = DateTimeFormatter.RFC_1123_DATE_TIME.parse(rawValue, Instant::from);
+            Duration duration = Duration.between(Instant.now(), retryAfterInstant);
+            if (!duration.isNegative() && !duration.isZero()) {
+                return duration;
+            }
+        } catch (DateTimeParseException ignored) {
+            // Fall back to the configured backoff.
+        }
+
+        return null;
+    }
+
+    private void sleep(Duration duration) {
+        sleep(duration.toMillis());
+    }
+
+    private void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Scraper interrupted while waiting to retry", exception);
         }
     }
 
@@ -304,7 +411,7 @@ public class ProvinceScraper {
     }
 
     private static String normalizeText(String text) {
-        return text == null ? "" : text.replace('\u00A0', ' ').replaceAll("\\s+", " ").trim();
+        return TurkishTextNormalizer.normalize(text);
     }
 
     private static String truncate(String value, int maxLength) {

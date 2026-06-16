@@ -16,6 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -57,7 +58,9 @@ public class CollectorCoordinator {
     @EventListener(ApplicationReadyEvent.class)
     public void runOnStartup() {
         if (properties.isRunOnStartup()) {
-            runCollection("startup");
+            Thread startupThread = new Thread(() -> runCollection("startup"), "collector-startup");
+            startupThread.setDaemon(true);
+            startupThread.start();
         }
     }
 
@@ -69,7 +72,9 @@ public class CollectorCoordinator {
 
         try {
             provinceSeedService.synchronizeProvinces();
-            List<CollectorWorkerDefinition> activeWorkers = workerParser.parseActiveWorkers(properties.getWorkersJson());
+            List<CollectorWorkerDefinition> activeWorkers = workerParser.parseActiveWorkers(
+                    properties.getWorkersJson(),
+                    properties.getWorkersJsonFile());
             if (activeWorkers.isEmpty()) {
                 log.info("No active collector workers are configured");
                 return;
@@ -78,9 +83,15 @@ public class CollectorCoordinator {
             log.info("Starting {} collection with {} active worker(s)", trigger, activeWorkers.size());
             ExecutorService executor = Executors.newFixedThreadPool(activeWorkers.size());
             try {
-                List<CompletableFuture<Void>> futures = activeWorkers.stream()
-                        .map(worker -> CompletableFuture.runAsync(() -> runWorker(worker), executor))
-                        .toList();
+                List<CompletableFuture<Void>> futures = new ArrayList<>();
+                for (int index = 0; index < activeWorkers.size(); index++) {
+                    CollectorWorkerDefinition worker = activeWorkers.get(index);
+                    int workerIndex = index;
+                    futures.add(CompletableFuture.runAsync(() -> {
+                        sleepBeforeWorker(workerIndex);
+                        runWorker(worker);
+                    }, executor));
+                }
                 CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
             } finally {
                 executor.shutdown();
@@ -133,6 +144,18 @@ public class CollectorCoordinator {
 
         try {
             Thread.sleep(properties.getSleepInterval().toMillis());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void sleepBeforeWorker(int workerIndex) {
+        if (workerIndex <= 0) {
+            return;
+        }
+
+        try {
+            Thread.sleep(workerIndex * 1500L);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         }

@@ -29,7 +29,8 @@ public class CollectorController {
         response.put("scraperApiEnabled", properties.isScraperApiEnabled());
         response.put("sleepEnabled", properties.isSleepEnabled());
         response.put("sleepInterval", properties.getSleepInterval().toString());
-        response.put("activeWorkerCount", parser.parseActiveWorkers(properties.getWorkersJson()).size());
+        response.put("workersJsonFile", properties.getWorkersJsonFile());
+        response.put("activeWorkerCount", parser.parseActiveWorkers(properties.getWorkersJson(), properties.getWorkersJsonFile()).size());
         return response;
     }
 }

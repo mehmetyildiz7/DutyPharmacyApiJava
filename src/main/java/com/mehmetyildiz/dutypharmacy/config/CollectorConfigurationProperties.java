@@ -14,7 +14,10 @@ public class CollectorConfigurationProperties {
     private Duration sleepInterval = Duration.ofSeconds(25);
     private boolean scraperApiEnabled;
     private Duration requestTimeout = Duration.ofSeconds(30);
+    private Duration rateLimitBackoff = Duration.ofSeconds(5);
+    private int rateLimitMaxRetries = 5;
     private String baseUrlSuffix = ".eczaneleri.org";
+    private String workersJsonFile = "";
     private String workersJson = "[{\"provinceStart\":1,\"provinceEnd\":81,\"scraperApiTokenList\":[],\"active\":true}]";
 
     public String getCron() {
@@ -73,12 +76,36 @@ public class CollectorConfigurationProperties {
         this.requestTimeout = requestTimeout;
     }
 
+    public Duration getRateLimitBackoff() {
+        return rateLimitBackoff;
+    }
+
+    public void setRateLimitBackoff(Duration rateLimitBackoff) {
+        this.rateLimitBackoff = rateLimitBackoff;
+    }
+
+    public int getRateLimitMaxRetries() {
+        return rateLimitMaxRetries;
+    }
+
+    public void setRateLimitMaxRetries(int rateLimitMaxRetries) {
+        this.rateLimitMaxRetries = rateLimitMaxRetries;
+    }
+
     public String getBaseUrlSuffix() {
         return baseUrlSuffix;
     }
 
     public void setBaseUrlSuffix(String baseUrlSuffix) {
         this.baseUrlSuffix = baseUrlSuffix;
+    }
+
+    public String getWorkersJsonFile() {
+        return workersJsonFile;
+    }
+
+    public void setWorkersJsonFile(String workersJsonFile) {
+        this.workersJsonFile = workersJsonFile;
     }
 
     public String getWorkersJson() {

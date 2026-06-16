@@ -1,5 +1,7 @@
 package com.mehmetyildiz.dutypharmacy.dto;
 
+import java.time.LocalDateTime;
+
 public record DutyPharmacyResponse(
         String name,
         String phone,
@@ -7,6 +9,7 @@ public record DutyPharmacyResponse(
         String districtName,
         String provinceName,
         Double latitude,
-        Double longitude
+        Double longitude,
+        LocalDateTime creationDate
 ) {
 }

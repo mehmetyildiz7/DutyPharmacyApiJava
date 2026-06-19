@@ -21,9 +21,6 @@ import java.util.Set;
 @Service
 public class CollectorScraperApiTokenService {
 
-    private static final int WORKER_PROVINCE_START = 1;
-    private static final int WORKER_PROVINCE_END = 81;
-
     private final CollectorApiConfigurationProperties properties;
     private final CollectorScraperApiTokenRepository tokenRepository;
     private final ObjectMapper objectMapper;
@@ -87,14 +84,47 @@ public class CollectorScraperApiTokenService {
         }
 
         ArrayNode workers = objectMapper.createArrayNode();
-        ObjectNode worker = workers.addObject();
-        worker.put("provinceStart", WORKER_PROVINCE_START);
-        worker.put("provinceEnd", WORKER_PROVINCE_END);
-        worker.put("active", true);
+        int provinceStart = Math.min(properties.getWorkerProvinceStart(), properties.getWorkerProvinceEnd());
+        int provinceEnd = Math.max(properties.getWorkerProvinceStart(), properties.getWorkerProvinceEnd());
+        int provinceCount = provinceEnd - provinceStart + 1;
+        int workerCount = resolveWorkerCount(activeTokens.size(), provinceCount);
+        int baseProvinceCount = provinceCount / workerCount;
+        int remainder = provinceCount % workerCount;
+        int nextProvinceStart = provinceStart;
 
-        ArrayNode tokenList = worker.putArray("scraperApiTokenList");
-        activeTokens.forEach(tokenList::add);
+        for (int workerIndex = 0; workerIndex < workerCount; workerIndex++) {
+            int rangeSize = baseProvinceCount + (workerIndex < remainder ? 1 : 0);
+            int nextProvinceEnd = nextProvinceStart + rangeSize - 1;
+
+            ObjectNode worker = workers.addObject();
+            worker.put("provinceStart", nextProvinceStart);
+            worker.put("provinceEnd", nextProvinceEnd);
+            worker.put("active", true);
+
+            ArrayNode tokenList = worker.putArray("scraperApiTokenList");
+            for (int tokenOffset = 0; tokenOffset < activeTokens.size(); tokenOffset++) {
+                tokenList.add(activeTokens.get((workerIndex + tokenOffset) % activeTokens.size()));
+            }
+
+            nextProvinceStart = nextProvinceEnd + 1;
+        }
         return workers;
+    }
+
+    private int resolveWorkerCount(int activeTokenCount, int provinceCount) {
+        int configuredWorkerCount = properties.getWorkerCount();
+        int autoWorkerCount = Runtime.getRuntime().availableProcessors()
+                * Math.max(1, properties.getWorkerAutoCpuMultiplier());
+        int desiredWorkerCount = configuredWorkerCount > 0 ? configuredWorkerCount : autoWorkerCount;
+        int maxWorkerCount = properties.getWorkerMaxCount() > 0 ? properties.getWorkerMaxCount() : Integer.MAX_VALUE;
+        int minTokensPerWorker = Math.max(1, properties.getWorkerMinTokensPerWorker());
+        int maxWorkerCountByTokenDepth = Math.max(1, activeTokenCount / minTokensPerWorker);
+
+        return Math.max(1, Math.min(
+                desiredWorkerCount,
+                Math.min(
+                        Math.min(activeTokenCount, provinceCount),
+                        Math.min(maxWorkerCount, maxWorkerCountByTokenDepth))));
     }
 
     private JsonNode readConfiguredWorkersJson() throws IOException {

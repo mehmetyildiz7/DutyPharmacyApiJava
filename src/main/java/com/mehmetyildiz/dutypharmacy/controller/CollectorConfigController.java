@@ -1,7 +1,9 @@
 package com.mehmetyildiz.dutypharmacy.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.mehmetyildiz.dutypharmacy.config.MobileAppConfigurationProperties;
 import com.mehmetyildiz.dutypharmacy.dto.CollectorConfigResponse;
+import com.mehmetyildiz.dutypharmacy.service.ApiMetricsService;
 import com.mehmetyildiz.dutypharmacy.service.CollectorApiAuthorizationService;
 import com.mehmetyildiz.dutypharmacy.service.CollectorScraperApiTokenService;
 import org.springframework.http.HttpStatus;
@@ -20,14 +22,17 @@ public class CollectorConfigController {
     private final MobileAppConfigurationProperties mobileAppConfigurationProperties;
     private final CollectorApiAuthorizationService authorizationService;
     private final CollectorScraperApiTokenService tokenService;
+    private final ApiMetricsService apiMetricsService;
 
     public CollectorConfigController(
             MobileAppConfigurationProperties mobileAppConfigurationProperties,
             CollectorApiAuthorizationService authorizationService,
-            CollectorScraperApiTokenService tokenService) {
+            CollectorScraperApiTokenService tokenService,
+            ApiMetricsService apiMetricsService) {
         this.mobileAppConfigurationProperties = mobileAppConfigurationProperties;
         this.authorizationService = authorizationService;
         this.tokenService = tokenService;
+        this.apiMetricsService = apiMetricsService;
     }
 
     @GetMapping({"/Config", "/config"})
@@ -39,13 +44,15 @@ public class CollectorConfigController {
         }
 
         try {
+            JsonNode workers = tokenService.buildWorkersJsonFromDatabaseOrFallback();
+            apiMetricsService.recordCollectorConfigResponse(workers.isArray() ? workers.size() : 0);
             return ResponseEntity.ok(new CollectorConfigResponse(
                     mobileAppConfigurationProperties.isCollectorEnabled(),
                     mobileAppConfigurationProperties.isCollectorRunOnStartup(),
                     mobileAppConfigurationProperties.isCollectorScraperApiEnabled(),
                     mobileAppConfigurationProperties.isCollectorSleepEnabled(),
                     mobileAppConfigurationProperties.getCollectorSleepInterval().toString(),
-                    tokenService.buildWorkersJsonFromDatabaseOrFallback()
+                    workers
             ));
         } catch (IOException exception) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

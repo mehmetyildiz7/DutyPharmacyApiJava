@@ -7,15 +7,20 @@ import com.mehmetyildiz.dutypharmacy.entity.DutyPharmacy;
 import com.mehmetyildiz.dutypharmacy.projection.ProvinceBorder;
 import com.mehmetyildiz.dutypharmacy.repository.DutyPharmacyRepository;
 import com.mehmetyildiz.dutypharmacy.util.TurkishTextNormalizer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -24,43 +29,48 @@ public class DutyPharmacyService {
     private static final ZoneId TURKEY_ZONE = ZoneId.of("Europe/Istanbul");
 
     private final DutyPharmacyRepository dutyPharmacyRepository;
+    private final Clock clock;
+    private final LocalTime dutyPeriodRollover;
 
-    public DutyPharmacyService(DutyPharmacyRepository dutyPharmacyRepository) {
+    @Autowired
+    public DutyPharmacyService(DutyPharmacyRepository dutyPharmacyRepository,
+                               @Value("${duty-pharmacy.duty-period-rollover:08:30}") String rollover) {
+        this(dutyPharmacyRepository, Clock.system(TURKEY_ZONE), LocalTime.parse(rollover));
+    }
+
+    DutyPharmacyService(DutyPharmacyRepository dutyPharmacyRepository,
+                        Clock clock,
+                        LocalTime dutyPeriodRollover) {
         this.dutyPharmacyRepository = dutyPharmacyRepository;
+        this.clock = clock;
+        this.dutyPeriodRollover = dutyPeriodRollover;
     }
 
     public List<DutyPharmacyResponse> getDutyPharmacies(Integer provinceId) {
         List<DutyPharmacy> provincePharmacies = dutyPharmacyRepository.findByProvinceIdOrderByNameAsc(provinceId);
-        List<DutyPharmacy> currentDutyPharmacies = provincePharmacies.stream()
-                .filter(this::isCurrentDutyPharmacy)
-                .toList();
-        List<DutyPharmacy> pharmaciesToServe = currentDutyPharmacies.isEmpty()
-                ? provincePharmacies
-                : currentDutyPharmacies;
 
-        return pharmaciesToServe.stream()
-                .map(dutyPharmacy -> new DutyPharmacyResponse(
-                        TurkishTextNormalizer.normalize(dutyPharmacy.getName()),
-                        TurkishTextNormalizer.normalize(dutyPharmacy.getPhone()),
-                        TurkishTextNormalizer.normalize(dutyPharmacy.getAddress()),
-                        TurkishTextNormalizer.normalize(dutyPharmacy.getDistrictName()),
-                        TurkishTextNormalizer.normalize(dutyPharmacy.getProvince().getName()),
-                        dutyPharmacy.getLatitude(),
-                        dutyPharmacy.getLongitude(),
-                        dutyPharmacy.getCreationDate()))
+        return provincePharmacies.stream()
+                .map(pharmacy -> new DutyPharmacyResponse(
+                        TurkishTextNormalizer.normalize(pharmacy.getName()),
+                        TurkishTextNormalizer.normalize(pharmacy.getPhone()),
+                        TurkishTextNormalizer.normalize(pharmacy.getAddress()),
+                        TurkishTextNormalizer.normalize(pharmacy.getDistrictName()),
+                        TurkishTextNormalizer.normalize(pharmacy.getProvince().getName()),
+                        pharmacy.getLatitude(),
+                        pharmacy.getLongitude(),
+                        pharmacy.getCreationDate(),
+                        pharmacy.getDutyDate()))
                 .toList();
     }
 
     public NearestDutyPharmacyResponse findNearestDutyPharmacy(double latitude, double longitude) {
-        List<DutyPharmacy> pharmaciesWithCoordinates = dutyPharmacyRepository.findAllWithCoordinates();
-        List<DutyPharmacy> currentDutyPharmacies = pharmaciesWithCoordinates.stream()
-                .filter(this::isCurrentDutyPharmacy)
-                .toList();
-        List<DutyPharmacy> pharmaciesToSearch = currentDutyPharmacies.isEmpty()
-                ? pharmaciesWithCoordinates
-                : currentDutyPharmacies;
+        List<DutyPharmacy> pharmacies = dutyPharmacyRepository.findAllWithCoordinates();
+        List<DutyPharmacy> current = currentProvinceBatches(pharmacies);
+        List<DutyPharmacy> candidates = current.isEmpty()
+                ? pharmacies
+                : current;
 
-        return pharmaciesToSearch.stream()
+        return candidates.stream()
                 .min(Comparator.comparingDouble(pharmacy -> distanceInKilometers(
                         latitude,
                         longitude,
@@ -79,14 +89,13 @@ public class DutyPharmacyService {
                                 longitude,
                                 pharmacy.getLatitude(),
                                 pharmacy.getLongitude()),
-                        pharmacy.getCreationDate()))
+                        pharmacy.getCreationDate(),
+                        pharmacy.getDutyDate()))
                 .orElseThrow(() -> new IllegalStateException("No duty pharmacies with coordinates found"));
     }
 
     public List<OutdatedPharmacyResponse> getOutdatedPharmacies() {
-        LocalDateTime todayAtMidnight = LocalDate.now(TURKEY_ZONE).atStartOfDay();
-
-        Map<Integer, Long> counts = dutyPharmacyRepository.findByCreationDateBefore(todayAtMidnight).stream()
+        Map<Integer, Long> counts = dutyPharmacyRepository.findByCreationDateBefore(currentDutyPeriodStart()).stream()
                 .collect(Collectors.groupingBy(DutyPharmacy::getProvinceId, Collectors.counting()));
 
         return counts.entrySet().stream()
@@ -96,19 +105,18 @@ public class DutyPharmacyService {
     }
 
     public List<ProvinceBorder> getProvinceMinMaxCoordinates() {
-        return dutyPharmacyRepository.findAllWithCoordinates().stream()
-                .filter(this::isCurrentDutyPharmacy)
+        return currentProvinceBatches(dutyPharmacyRepository.findAllWithCoordinates()).stream()
                 .collect(Collectors.groupingBy(DutyPharmacy::getProvinceId))
                 .entrySet()
                 .stream()
                 .map(entry -> {
-                    List<DutyPharmacy> pharmacies = entry.getValue();
+                    List<DutyPharmacy> group = entry.getValue();
                     return new ProvinceBorder(
                             entry.getKey(),
-                            pharmacies.stream().mapToDouble(DutyPharmacy::getLatitude).min().orElse(0),
-                            pharmacies.stream().mapToDouble(DutyPharmacy::getLatitude).max().orElse(0),
-                            pharmacies.stream().mapToDouble(DutyPharmacy::getLongitude).min().orElse(0),
-                            pharmacies.stream().mapToDouble(DutyPharmacy::getLongitude).max().orElse(0));
+                            group.stream().mapToDouble(DutyPharmacy::getLatitude).min().orElse(0),
+                            group.stream().mapToDouble(DutyPharmacy::getLatitude).max().orElse(0),
+                            group.stream().mapToDouble(DutyPharmacy::getLongitude).min().orElse(0),
+                            group.stream().mapToDouble(DutyPharmacy::getLongitude).max().orElse(0));
                 })
                 .toList();
     }
@@ -124,7 +132,7 @@ public class DutyPharmacyService {
                                         double sourceLongitude,
                                         double targetLatitude,
                                         double targetLongitude) {
-        double earthRadiusKm = 6371.0;
+        double radius = 6371.0;
         double latitudeDiff = Math.toRadians(targetLatitude - sourceLatitude);
         double longitudeDiff = Math.toRadians(targetLongitude - sourceLongitude);
         double sourceLatitudeRad = Math.toRadians(sourceLatitude);
@@ -135,15 +143,26 @@ public class DutyPharmacyService {
                 * Math.sin(longitudeDiff / 2) * Math.sin(longitudeDiff / 2);
 
         double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return earthRadiusKm * c;
+        return radius * c;
     }
 
-    private boolean isCurrentDutyPharmacy(DutyPharmacy dutyPharmacy) {
-        LocalDateTime creationDate = dutyPharmacy.getCreationDate();
-        if (creationDate == null) {
-            return false;
-        }
+    LocalDateTime currentDutyPeriodStart() {
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), TURKEY_ZONE);
+        LocalDate day = now.toLocalTime().isBefore(dutyPeriodRollover)
+                ? now.toLocalDate().minusDays(1)
+                : now.toLocalDate();
+        return day.atTime(dutyPeriodRollover);
+    }
 
-        return !creationDate.isBefore(LocalDate.now(TURKEY_ZONE).atStartOfDay());
+    private List<DutyPharmacy> currentProvinceBatches(List<DutyPharmacy> pharmacies) {
+        LocalDateTime cutoff = currentDutyPeriodStart();
+        Set<Integer> currentProvinces = pharmacies.stream()
+                .filter(p -> p.getCreationDate() != null && !p.getCreationDate().isBefore(cutoff))
+                .map(DutyPharmacy::getProvinceId)
+                .collect(Collectors.toSet());
+
+        return pharmacies.stream()
+                .filter(p -> currentProvinces.contains(p.getProvinceId()))
+                .toList();
     }
 }

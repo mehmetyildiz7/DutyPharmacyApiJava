@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -43,6 +44,9 @@ public class DutyPharmacy {
 
     @Column(name = "creation_date", nullable = false)
     private LocalDateTime creationDate;
+
+    @Column(name = "duty_date")
+    private LocalDate dutyDate;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "province_id", insertable = false, updatable = false)
@@ -118,6 +122,14 @@ public class DutyPharmacy {
 
     public void setCreationDate(LocalDateTime creationDate) {
         this.creationDate = creationDate;
+    }
+
+    public LocalDate getDutyDate() {
+        return dutyDate;
+    }
+
+    public void setDutyDate(LocalDate dutyDate) {
+        this.dutyDate = dutyDate;
     }
 
     public Province getProvince() {

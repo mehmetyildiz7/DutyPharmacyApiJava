@@ -4,6 +4,7 @@ import com.mehmetyildiz.dutypharmacy.entity.DutyPharmacy;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -18,6 +19,18 @@ public interface DutyPharmacyRepository extends JpaRepository<DutyPharmacy, Inte
     List<DutyPharmacy> findAllWithCoordinates();
 
     List<DutyPharmacy> findByCreationDateBefore(LocalDateTime cutoff);
+
+    long countByCreationDateBefore(LocalDateTime cutoff);
+
+    long countByCreationDateGreaterThanEqual(LocalDateTime cutoff);
+
+    long countByLatitudeIsNotNullAndLongitudeIsNotNull();
+
+    @Query("select count(distinct d.provinceId) from DutyPharmacy d where d.creationDate < :cutoff")
+    long countDistinctStaleProvinceIds(@Param("cutoff") LocalDateTime cutoff);
+
+    @Query("select count(distinct d.provinceId) from DutyPharmacy d where d.creationDate >= :cutoff")
+    long countDistinctCurrentProvinceIds(@Param("cutoff") LocalDateTime cutoff);
 
     long deleteByProvinceId(Integer provinceId);
 }

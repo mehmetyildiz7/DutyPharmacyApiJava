@@ -10,4 +10,6 @@ public interface ProvinceRepository extends JpaRepository<Province, Integer> {
     List<Province> findAllByOrderByIdAsc();
 
     List<Province> findByActiveTrueAndIdBetweenOrderByIdAsc(Integer provinceStart, Integer provinceEnd);
+
+    long countByActiveTrue();
 }

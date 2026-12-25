@@ -5,6 +5,7 @@ import com.mehmetyildiz.dutypharmacy.dto.CollectorDutyPharmacyRequest;
 import com.mehmetyildiz.dutypharmacy.dto.CollectorProvinceResponse;
 import com.mehmetyildiz.dutypharmacy.entity.DutyPharmacy;
 import com.mehmetyildiz.dutypharmacy.entity.Province;
+import com.mehmetyildiz.dutypharmacy.service.ApiMetricsService;
 import com.mehmetyildiz.dutypharmacy.service.CollectorApiAuthorizationService;
 import com.mehmetyildiz.dutypharmacy.service.DutyPharmacyService;
 import com.mehmetyildiz.dutypharmacy.service.ProvinceService;
@@ -28,14 +29,17 @@ public class CollectorDataController {
     private final CollectorApiAuthorizationService authorizationService;
     private final ProvinceService provinceService;
     private final DutyPharmacyService dutyPharmacyService;
+    private final ApiMetricsService apiMetricsService;
 
     public CollectorDataController(
             CollectorApiAuthorizationService authorizationService,
             ProvinceService provinceService,
-            DutyPharmacyService dutyPharmacyService) {
+            DutyPharmacyService dutyPharmacyService,
+            ApiMetricsService apiMetricsService) {
         this.authorizationService = authorizationService;
         this.provinceService = provinceService;
         this.dutyPharmacyService = dutyPharmacyService;
+        this.apiMetricsService = apiMetricsService;
     }
 
     @GetMapping({"/Provinces", "/provinces"})
@@ -48,9 +52,12 @@ public class CollectorDataController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        return ResponseEntity.ok(provinceService.findActiveProvincesInRange(provinceStart, provinceEnd).stream()
+        List<CollectorProvinceResponse> provinces = provinceService.findActiveProvincesInRange(provinceStart, provinceEnd)
+                .stream()
                 .map(this::toResponse)
-                .toList());
+                .toList();
+        apiMetricsService.recordResponseItems("collector_provinces", provinces.size());
+        return ResponseEntity.ok(provinces);
     }
 
     @PostMapping({"/DutyPharmacies/Replace", "/duty-pharmacies/replace"})
@@ -65,9 +72,11 @@ public class CollectorDataController {
             return ResponseEntity.badRequest().build();
         }
 
-        dutyPharmacyService.replaceRange(request.provinceId(), request.dutyPharmacies().stream()
+        List<DutyPharmacy> dutyPharmacies = request.dutyPharmacies().stream()
                 .map(pharmacy -> toEntity(request.provinceId(), pharmacy))
-                .toList());
+                .toList();
+        dutyPharmacyService.replaceRange(request.provinceId(), dutyPharmacies);
+        apiMetricsService.recordCollectorReplace(request.provinceId(), dutyPharmacies.size());
         return ResponseEntity.noContent().build();
     }
 
@@ -90,6 +99,7 @@ public class CollectorDataController {
         dutyPharmacy.setLongitude(request.longitude());
         dutyPharmacy.setCreationDate(
                 request.creationDate() == null ? LocalDateTime.now() : request.creationDate());
+        dutyPharmacy.setDutyDate(request.dutyDate());
         return dutyPharmacy;
     }
 }
